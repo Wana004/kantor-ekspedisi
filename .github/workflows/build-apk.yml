@@ -1,0 +1,62 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  GODOT_VERSION: "4.3"
+
+jobs:
+  export-android:
+    runs-on: ubuntu-latest
+    container:
+      image: barichello/godot-ci:4.3
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Siapkan template export
+        run: |
+          mkdir -v -p ~/.local/share/godot/export_templates/
+          mkdir -v -p ~/.config/godot/
+          if [ -d /root/.local/share/godot/export_templates/${GODOT_VERSION}.stable ] && [ "$HOME" != "/root" ]; then
+            mv /root/.local/share/godot/export_templates/${GODOT_VERSION}.stable ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          fi
+          ls ~/.local/share/godot/export_templates/ || true
+
+      - name: Siapkan Android (JDK, SDK, keystore debug)
+        run: |
+          JAVA_HOME_DIR="$(dirname "$(dirname "$(readlink -f "$(which javac)")")")"
+          ANDROID_SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/lib/android-sdk}}"
+          echo "JDK: $JAVA_HOME_DIR"
+          echo "Android SDK: $ANDROID_SDK_DIR"
+          mkdir -p ~/.config/godot ~/.local/share/godot/keystores
+          keytool -keyalg RSA -genkeypair -alias androiddebugkey -keypass android \
+            -keystore ~/.local/share/godot/keystores/debug.keystore -storepass android \
+            -dname "CN=Android Debug,O=Android,C=US" -validity 9999 -deststoretype pkcs12
+          cat > ~/.config/godot/editor_settings-4.tres <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/java_sdk_path = "$JAVA_HOME_DIR"
+          export/android/android_sdk_path = "$ANDROID_SDK_DIR"
+          EOF
+          cat ~/.config/godot/editor_settings-4.tres
+
+      - name: Impor project dan export APK debug
+        env:
+          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /root/.local/share/godot/keystores/debug.keystore
+          GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+        run: |
+          mkdir -v -p build
+          godot --headless --import || true
+          godot --headless --export-debug "Android" build/kantor-ekspedisi.apk
+          ls -la build
+
+      - name: Unggah APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: kantor-ekspedisi-apk
+          path: build/kantor-ekspedisi.apk
