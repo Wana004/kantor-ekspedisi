@@ -5,68 +5,68 @@ on:
     branches: [main]
   workflow_dispatch:
 
-env:
-  GODOT_VERSION: "4.3"
-
 jobs:
   export-android:
     runs-on: ubuntu-latest
-    container:
-      image: barichello/godot-ci:4.3
     steps:
       - uses: actions/checkout@v4
 
-      - name: Siapkan template export
-        run: |
-          mkdir -v -p ~/.local/share/godot/export_templates/
-          mkdir -v -p ~/.config/godot/
-          if [ -d /root/.local/share/godot/export_templates/${GODOT_VERSION}.stable ] && [ "$HOME" != "/root" ]; then
-            mv /root/.local/share/godot/export_templates/${GODOT_VERSION}.stable ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
-          fi
-          ls ~/.local/share/godot/export_templates/ || true
+      - name: Pasang Godot 4.3 dan export template
+        uses: chickensoft-games/setup-godot@v2
+        with:
+          version: 4.3.0
+          use-dotnet: false
+          include-templates: true
 
-      - name: Pasang Android build-tools 34 dan platform 34
-        run: |
-          ANDROID_SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/lib/android-sdk}}"
-          SDKM="$(command -v sdkmanager || true)"
-          if [ -z "$SDKM" ]; then
-            SDKM="$(find "$ANDROID_SDK_DIR" /usr/lib /opt /root -name sdkmanager -type f 2>/dev/null | head -n 1)"
-          fi
-          echo "sdkmanager: $SDKM"
-          echo "SDK: $ANDROID_SDK_DIR"
-          ls "$ANDROID_SDK_DIR/build-tools" || true
-          yes | "$SDKM" --sdk_root="$ANDROID_SDK_DIR" --licenses > /dev/null || true
-          "$SDKM" --sdk_root="$ANDROID_SDK_DIR" "build-tools;34.0.0" "platforms;android-34" "platform-tools"
-          ls "$ANDROID_SDK_DIR/build-tools"
+      - name: Pasang Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
 
-      - name: Siapkan Android (JDK, SDK, keystore debug)
+      - name: Pasang Android build-tools 34
         run: |
-          JAVA_HOME_DIR="$(dirname "$(dirname "$(readlink -f "$(which javac)")")")"
-          ANDROID_SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/lib/android-sdk}}"
-          echo "JDK: $JAVA_HOME_DIR"
-          echo "Android SDK: $ANDROID_SDK_DIR"
-          mkdir -p ~/.config/godot ~/.local/share/godot/keystores
+          echo "ANDROID_HOME: $ANDROID_HOME"
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "build-tools;34.0.0" "platforms;android-34" "platform-tools"
+          ls "$ANDROID_HOME/build-tools"
+
+      - name: Siapkan pengaturan Android dan keystore debug
+        run: |
+          KEYSTORE="$HOME/debug.keystore"
+          rm -f "$KEYSTORE"
           keytool -keyalg RSA -genkeypair -alias androiddebugkey -keypass android \
-            -keystore ~/.local/share/godot/keystores/debug.keystore -storepass android \
+            -keystore "$KEYSTORE" -storepass android \
             -dname "CN=Android Debug,O=Android,C=US" -validity 9999 -deststoretype pkcs12
-          cat > ~/.config/godot/editor_settings-4.tres <<EOF
+          mkdir -p ~/.config/godot
+          for f in editor_settings-4.tres editor_settings-4.3.tres; do
+            cat > ~/.config/godot/$f <<EOF
           [gd_resource type="EditorSettings" format=3]
 
           [resource]
-          export/android/java_sdk_path = "$JAVA_HOME_DIR"
-          export/android/android_sdk_path = "$ANDROID_SDK_DIR"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/debug_keystore = "$KEYSTORE"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
           EOF
-          cat ~/.config/godot/editor_settings-4.tres
+          done
+          cat ~/.config/godot/editor_settings-4.3.tres
+
+      - name: Diagnosa
+        run: |
+          which godot || true
+          godot --version || true
+          ls -R ~/.local/share/godot/export_templates 2>/dev/null | head -n 20 || true
 
       - name: Impor project dan export APK debug
-        env:
-          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /root/.local/share/godot/keystores/debug.keystore
-          GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
-          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
         run: |
-          mkdir -v -p build
+          export GODOT_ANDROID_KEYSTORE_DEBUG_PATH="$HOME/debug.keystore"
+          export GODOT_ANDROID_KEYSTORE_DEBUG_USER="androiddebugkey"
+          export GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD="android"
+          mkdir -p build
           godot --headless --import || true
-          godot --headless --export-debug "Android" build/kantor-ekspedisi.apk
+          godot --headless --verbose --export-debug "Android" build/kantor-ekspedisi.apk
           ls -la build
 
       - name: Unggah APK
