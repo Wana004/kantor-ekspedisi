@@ -27,8 +27,16 @@ jobs:
       - name: Pasang Android build-tools 34
         run: |
           echo "ANDROID_HOME: $ANDROID_HOME"
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "build-tools;34.0.0" "platforms;android-34" "platform-tools"
+          SDKM="$(command -v sdkmanager || true)"
+          if [ -z "$SDKM" ]; then
+            SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          fi
+          if [ ! -x "$SDKM" ]; then
+            SDKM="$(find "$ANDROID_HOME" -name sdkmanager -type f 2>/dev/null | head -n 1)"
+          fi
+          echo "sdkmanager: $SDKM"
+          yes | "$SDKM" --sdk_root="$ANDROID_HOME" --licenses > /dev/null || true
+          "$SDKM" --sdk_root="$ANDROID_HOME" "build-tools;34.0.0" "platforms;android-34" "platform-tools"
           ls "$ANDROID_HOME/build-tools"
 
       - name: Siapkan pengaturan Android dan keystore debug
