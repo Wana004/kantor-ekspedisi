@@ -16,6 +16,9 @@ var day: int = 1
 var next_id: int = 1
 var employees: Array = []
 var applicants: Array = []
+var vehicles: Array = []
+var next_vid: int = 1
+var history: Array = []
 var last_report: Dictionary = {}
 
 var rng := RandomNumberGenerator.new()
@@ -40,7 +43,11 @@ func new_game(office: String, cname: String) -> void:
 	next_id = 1
 	employees = []
 	applicants = []
+	vehicles = []
+	next_vid = 1
+	history = []
 	last_report = {}
+	_add_vehicle("moto")
 	employees.append(_make_employee(3, 6, "sortir"))
 	employees.append(_make_employee(3, 6, "kurir"))
 	save_game()
@@ -54,6 +61,60 @@ func office() -> Dictionary:
 func slots_total() -> int:
 	var o: Dictionary = office()
 	return int(o["slots"])
+
+
+func parking_total() -> int:
+	var o: Dictionary = office()
+	return int(o["park"])
+
+
+# ---------------------------------------------------------------- kendaraan
+
+func _add_vehicle(type: String) -> void:
+	vehicles.append({"id": next_vid, "type": type})
+	next_vid += 1
+
+
+func sell_value(v: Dictionary) -> int:
+	var price: int = int(GameData.VEHICLES[str(v["type"])]["price"])
+	return roundi(float(price) * GameData.SELL_RATIO)
+
+
+func buy_vehicle(type: String) -> String:
+	if not GameData.VEHICLES.has(type):
+		return "Kendaraan tidak dikenal."
+	if vehicles.size() >= parking_total():
+		return "Tempat parkir penuh (maksimal %d kendaraan di kantor ini). Jual salah satu dulu." % parking_total()
+	var price: int = int(GameData.VEHICLES[type]["price"])
+	if money < price:
+		return "Uang tidak cukup untuk membeli kendaraan ini."
+	money -= price
+	_add_vehicle(type)
+	_commit()
+	return ""
+
+
+func sell_vehicle(id: int) -> String:
+	for i in range(vehicles.size()):
+		if int(vehicles[i]["id"]) == id:
+			money += sell_value(vehicles[i])
+			vehicles.remove_at(i)
+			_commit()
+			return ""
+	return "Kendaraan tidak ditemukan."
+
+
+func couriers_of(list: Array) -> Array:
+	var result: Array = []
+	for e in list:
+		if e["pos"] == "kurir":
+			result.append(e)
+	return result
+
+
+## Pasangan kurir + kendaraan untuk tampilan (semua kurir, termasuk yang istirahat).
+func fleet_pairs() -> Array:
+	return GameData.assign_fleet(couriers_of(employees), vehicles)
 
 
 # ---------------------------------------------------------------- karyawan
@@ -161,6 +222,8 @@ func _team_numbers(working: Array) -> Dictionary:
 	var leader_bonus: float = minf(1.12, 1.0 + 0.04 * float(leaders))
 	var sort_cap: float = 0.0
 	var courier_cap: float = 0.0
+	var fuel_full: int = 0
+	var walkers: int = 0
 	var care_sum: float = 0.0
 	var care_n: int = 0
 	var friendly_sum: float = 0.0
@@ -171,8 +234,6 @@ func _team_numbers(working: Array) -> Dictionary:
 		var base: float = float(e["speed"]) * _trait_product(e, "speed_mult") * stamina_mult(e) * leader_bonus
 		if pos == "sortir":
 			sort_cap += base * GameData.SORT_PER_SPEED
-		elif pos == "kurir":
-			courier_cap += base * GameData.COURIER_PER_SPEED
 		elif pos == "gudang":
 			var g: float = base * GameData.WAREHOUSE_PER_SPEED
 			if e["traits"].has("Kuat angkat"):
@@ -186,9 +247,22 @@ func _team_numbers(working: Array) -> Dictionary:
 		var w: int = 2 if pos == "cs" else 1
 		friendly_sum += eff_friendly(e) * float(w)
 		friendly_n += w
+	# kurir: perjalanan x muatan kendaraan
+	var pairs: Array = GameData.assign_fleet(couriers_of(working), vehicles)
+	for p in pairs:
+		var c: Dictionary = p["emp"]
+		var v: Dictionary = p["veh"]
+		var trips: float = (GameData.TRIP_BASE + float(c["speed"]) * GameData.TRIP_PER_SPEED)
+		trips *= _trait_product(c, "speed_mult") * stamina_mult(c) * leader_bonus
+		courier_cap += trips * float(GameData.load_of(v))
+		fuel_full += GameData.fuel_of(v)
+		if v.is_empty():
+			walkers += 1
 	return {
 		"sort_cap": sort_cap,
 		"courier_cap": courier_cap,
+		"fuel_full": fuel_full,
+		"walkers": walkers,
 		"care_avg": care_sum / float(care_n) if care_n > 0 else 3.0,
 		"friendly_avg": friendly_sum / float(friendly_n) if friendly_n > 0 else 3.0,
 		"cs_power": cs_power,
@@ -209,6 +283,9 @@ func estimate() -> Dictionary:
 	var n: Dictionary = _team_numbers(working)
 	n["incoming"] = expected_incoming()
 	n["can_process"] = mini(int(n["incoming"]), mini(int(n["sort_cap"]), int(n["courier_cap"])))
+	var cc: float = maxf(float(n["courier_cap"]), 1.0)
+	var util: float = clampf(float(n["can_process"]) / cc, 0.0, 1.0)
+	n["fuel"] = roundi(float(n["fuel_full"]) * (0.4 + 0.6 * util))
 	return n
 
 
@@ -372,8 +449,13 @@ func run_day() -> Dictionary:
 	var compensation: int = damaged * GameData.COMPENSATION_PER_DAMAGE
 	var wages: int = payroll()
 	var rent: int = int(o["rent"])
-	var net: int = revenue - compensation - wages - rent
+	var cc: float = maxf(float(n["courier_cap"]), 1.0)
+	var util: float = clampf(float(processed) / cc, 0.0, 1.0)
+	var fuel: int = roundi(float(n["fuel_full"]) * (0.4 + 0.6 * util))
+	var net: int = revenue - compensation - wages - rent - fuel
 	money += net
+	if int(n["walkers"]) > 0:
+		events.append("%d kurir jalan kaki karena tidak kebagian kendaraan. Beli kendaraan di menu Armada." % int(n["walkers"]))
 
 	# 4. rating
 	var complaints_raw: int = damaged + int(float(lost) * 0.3)
@@ -435,12 +517,18 @@ func run_day() -> Dictionary:
 	report["compensation"] = compensation
 	report["wages"] = wages
 	report["rent"] = rent
+	report["fuel"] = fuel
 	report["net"] = net
+	report["vehicles"] = vehicles.size()
+	report["parcel_profit"] = roundi(float(net) / float(maxi(delivered, 1)))
 	report["complaints"] = complaints
 	report["rating_before"] = old_rating
 	report["rating_after"] = rating
 	report["money_after"] = money
 	last_report = report
+	history.append({"day": int(report["day"]), "net": net})
+	while history.size() > 14:
+		history.pop_front()
 	_commit()
 	return report
 
@@ -467,6 +555,9 @@ func save_game() -> void:
 		"day": day,
 		"next_id": next_id,
 		"employees": employees,
+		"vehicles": vehicles,
+		"next_vid": next_vid,
+		"history": history,
 		"last_report": last_report,
 		"game_over": game_over,
 	}
@@ -531,6 +622,24 @@ func load_game() -> bool:
 				"days": int(item.get("days", 0)),
 			})
 	applicants = []
+	vehicles = []
+	var raw_v: Variant = d.get("vehicles", null)
+	if typeof(raw_v) == TYPE_ARRAY:
+		for item in raw_v:
+			if typeof(item) == TYPE_DICTIONARY and GameData.VEHICLES.has(str(item.get("type", ""))):
+				vehicles.append({"id": int(item.get("id", 0)), "type": str(item["type"])})
+	next_vid = int(d.get("next_vid", 1))
+	for v in vehicles:
+		next_vid = maxi(next_vid, int(v["id"]) + 1)
+	if typeof(raw_v) != TYPE_ARRAY:
+		# save lama (versi 1): beri satu motor gratis
+		_add_vehicle("moto")
+	history = []
+	var raw_h: Variant = d.get("history", [])
+	if typeof(raw_h) == TYPE_ARRAY:
+		for item in raw_h:
+			if typeof(item) == TYPE_DICTIONARY:
+				history.append({"day": int(item.get("day", 0)), "net": int(item.get("net", 0))})
 	started = true
 	changed.emit()
 	return true
