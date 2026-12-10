@@ -12,23 +12,44 @@ const COMPENSATION_PER_DAMAGE := 25000
 const BANKRUPT_LIMIT := -3000000
 const SELL_RATIO := 0.6
 
-const POSITIONS := ["sortir", "kurir", "gudang", "cs"]
+const POSITIONS := ["kasir", "sortir", "kurir", "cs"]
 const POSITION_LABEL := {
-	"sortir": "Admin / Sortir",
+	"kasir": "Kasir Warung",
+	"sortir": "Admin Paket",
 	"kurir": "Kurir",
-	"gudang": "Gudang",
-	"cs": "Customer Service",
+	"cs": "Pelayanan",
+	"gudang": "Kasir Warung",
 }
 const POSITION_COLOR := {
+	"kasir": Color("3ddc97"),
 	"sortir": Color("4aa8ff"),
 	"kurir": Color("ffb627"),
-	"gudang": Color("3ddc97"),
 	"cs": Color("b388ff"),
+	"gudang": Color("3ddc97"),
 }
 
-# Kapasitas paket per hari per poin kecepatan (sortir dan gudang).
+# Kapasitas per hari per poin kecepatan.
 const SORT_PER_SPEED := 8.0
-const WAREHOUSE_PER_SPEED := 5.0
+const SERVE_PER_SPEED := 6.0      # pembeli yang bisa dilayani kasir
+const ITEMS_PER_CUSTOMER := 3.0   # barang yang dibeli tiap pembeli
+
+# Pemilik warung (Bu Rahma) ikut melayani tanpa digaji.
+const OWNER_SERVE := 22
+const OWNER_SERVE_PER_LEVEL := 3
+const OWNER_SORT := 10
+const OWNER_SORT_PER_LEVEL := 2
+
+# Stok barang warung
+const SHELF_BASE := 100
+const SHELF_PER_LEVEL := 40
+const START_STOCK := 90
+const STOCK_ORDER := ["sembako", "minuman", "harian"]
+const STOCK := {
+	"sembako": {"name": "Sembako", "hint": "Beras, minyak, gula, mi instan", "cost": 10200, "price": 12500, "share": 0.40},
+	"minuman": {"name": "Minuman dan Jajanan", "hint": "Teh, kopi saset, air mineral, kerupuk", "cost": 4000, "price": 6500, "share": 0.35},
+	"harian": {"name": "Kebutuhan Harian", "hint": "Sabun, deterjen, pasta gigi, baterai", "cost": 7000, "price": 9500, "share": 0.25},
+}
+const COOLER_PRICE_BONUS := 500   # kulkas membuat minuman bisa dijual lebih mahal
 
 # Kurir: perjalanan per hari = TRIP_BASE + kecepatan * TRIP_PER_SPEED,
 # tiap perjalanan membawa muatan sesuai kendaraan. Tanpa kendaraan kurir jalan kaki.
@@ -55,27 +76,111 @@ const VEHICLES := {
 	},
 }
 
+# Lokasi warung. Kunci lama (ruko, gudang, kios, desa) dipertahankan agar gambar latar tetap cocok.
+# rent = biaya tetap harian (listrik, iuran, sewa). walkin = pembeli per hari.
+# demand = paket titipan per hari kalau sudah jadi agen resmi penuh.
 const OFFICES := {
-	"ruko": {
-		"name": "Ruko Kecil di Kota",
-		"desc": "Dekat pelanggan, paket lumayan banyak, tapi tempat sempit.",
-		"rent": 250000, "slots": 4, "demand": 60, "fee": 18000, "park": 3,
+	"desa": {
+		"name": "Kampung Sukamaju",
+		"desc": "Warung peninggalan suami di kampung. Sepi tapi tenang, biaya murah. Cocok untuk belajar.",
+		"rent": 40000, "slots": 3, "walkin": 40, "demand": 22, "fee": 20000, "park": 3,
 	},
 	"gudang": {
-		"name": "Gudang di Pinggiran",
-		"desc": "Luas dan murah, tapi jauh dari pelanggan sehingga paket lebih sedikit.",
-		"rent": 140000, "slots": 8, "demand": 45, "fee": 16000, "park": 6,
+		"name": "Pinggir Jalan Raya",
+		"desc": "Halaman luas dan parkir lega. Pembeli banyak yang cuma lewat, jadi stok harus pas.",
+		"rent": 100000, "slots": 8, "walkin": 55, "demand": 45, "fee": 16000, "park": 6,
+	},
+	"ruko": {
+		"name": "Perumahan Padat",
+		"desc": "Pelanggan tetap banyak dan paket lumayan, tapi tempat sempit.",
+		"rent": 180000, "slots": 4, "walkin": 70, "demand": 60, "fee": 18000, "park": 3,
 	},
 	"kios": {
-		"name": "Kios di Pasar / Mall",
-		"desc": "Paket membanjir, tapi sewa mahal dan tim awal kewalahan. Level sulit.",
-		"rent": 450000, "slots": 5, "demand": 100, "fee": 18000, "park": 3,
+		"name": "Dekat Pasar",
+		"desc": "Pembeli membanjir, biaya mahal, dan tim awal pasti kewalahan. Level sulit.",
+		"rent": 300000, "slots": 5, "walkin": 110, "demand": 100, "fee": 18000, "park": 3,
 	},
-	"desa": {
-		"name": "Pos di Desa",
-		"desc": "Sepi dan tanpa saingan, ongkir besar. Murah dan aman untuk belajar.",
-		"rent": 50000, "slots": 3, "demand": 22, "fee": 20000, "park": 3,
-	},
+}
+const OFFICE_ORDER := ["desa", "gudang", "ruko", "kios"]
+
+# Upgrade berlevel. Level 1 = warung awal. Tiap pembelian menaikkan level 1.
+# cust = pengali pembeli, slots/park = tambahan, dll.
+const UPGRADES := [
+	{"level": 2, "name": "Etalase Kaca", "cost": 1000000, "cust": 1.10, "slots": 0, "park": 0,
+		"desc": "Barang tertata rapi dan higienis. Pembeli bertambah 10%."},
+	{"level": 3, "name": "Kulkas Minuman Dingin", "cost": 2000000, "cust": 1.10, "slots": 0, "park": 0,
+		"desc": "Es teh dan minuman dingin laku keras. Pembeli +10% dan harga minuman naik."},
+	{"level": 4, "name": "Tenda dan Kursi Pelanggan", "cost": 3000000, "cust": 1.10, "slots": 1, "park": 0,
+		"desc": "Pembeli betah ngopi di warung. Pembeli +10% dan 1 tempat karyawan baru."},
+	{"level": 5, "name": "Pembayaran QRIS", "cost": 4500000, "cust": 1.15, "slots": 0, "park": 0,
+		"desc": "Bayar tanpa uang tunai. Pembeli +15% dan rating naik sedikit."},
+	{"level": 6, "name": "Rak Paket dan Timbangan", "cost": 5500000, "cust": 1.0, "slots": 0, "park": 1,
+		"desc": "Jadi mitra resmi agen paket. Paket masuk jauh lebih banyak dan parkir +1."},
+	{"level": 7, "name": "CCTV", "cost": 7000000, "cust": 1.0, "slots": 0, "park": 0,
+		"desc": "Paket rusak dan salah sortir berkurang, ganti rugi separuh."},
+	{"level": 8, "name": "WiFi Gratis", "cost": 9000000, "cust": 1.12, "slots": 0, "park": 0,
+		"desc": "Anak muda nongkrong di warung. Pembeli +12% dan karyawan lebih betah."},
+	{"level": 9, "name": "Ruang Sortir Belakang", "cost": 12000000, "cust": 1.0, "slots": 2, "park": 1,
+		"desc": "Ruang khusus paket. Tempat karyawan +2 dan parkir +1."},
+	{"level": 10, "name": "Papan Nama Besar", "cost": 16000000, "cust": 1.15, "slots": 0, "park": 2,
+		"desc": "Warungmu jadi buah bibir. Pembeli +15% dan parkir +2."},
+]
+const MAX_LEVEL := 10
+# Pengali paket masuk menurut level (sebelum jadi mitra resmi paketnya sedikit).
+const PKG_MULT := [0.20, 0.25, 0.30, 0.40, 0.55, 1.0, 1.0, 1.1, 1.2, 1.3]
+
+# Cerita per level. Tiap baris: [pembicara, kalimat].
+const STORY := {
+	1: {"title": "Bab 1: Warung Peninggalan", "lines": [
+		["Narator", "Sejak Pak Haji berpulang, warung kecil di depan rumah ini jadi satu-satunya sumber uang keluarga."],
+		["Bu Rahma", "Pelan-pelan saja. Yang penting stok ada dan pembeli pulang dengan senyum."],
+		["Dimas", "Bu, kalau ada rezeki kita rapikan warungnya ya. Aku cari ide dari kota."],
+	]},
+	2: {"title": "Bab 2: Etalase Baru", "lines": [
+		["Bu Rahma", "Barang jualan sekarang di balik kaca, bersih dan rapi."],
+		["Mak Isah", "Wah, Bu Rahma, kayak toko di kota saja. Saya belanja sering-sering ya."],
+		["Dimas", "Pelan-pelan, Bu. Nanti kita tambah kulkas biar es teh bisa dijual."],
+	]},
+	3: {"title": "Bab 3: Es Teh Dingin", "lines": [
+		["Pak RT", "Siang-siang begini minum es teh dingin, nikmatnya bukan main!"],
+		["Bu Rahma", "Kulkasnya baru dingin tadi pagi, Pak. Sudah habis sepuluh gelas."],
+		["Mang Ujang", "Bu, saya kurir. Boleh titip paket pelanggan di warung ini? Banyak yang tidak ada di rumah."],
+	]},
+	4: {"title": "Bab 4: Tempat Ngopi", "lines": [
+		["Dimas", "Tenda dan kursinya sudah terpasang. Orang kampung bisa ngobrol sambil ngopi."],
+		["Bu Rahma", "Ramai begini Ibu butuh bantuan. Sepertinya sudah waktunya cari karyawan."],
+		["Pak RT", "Warung Ibu jadi tempat kumpul warga. Ini kebanggaan kampung kita."],
+	]},
+	5: {"title": "Bab 5: Bayar Pakai QRIS", "lines": [
+		["Dimas", "Bu, ini stiker QRIS-nya. Anak muda sekarang jarang bawa uang tunai."],
+		["Bu Rahma", "Ibu masih bingung, tapi katanya uangnya langsung masuk ke rekening."],
+		["Mang Ujang", "Bu, ayo jadi agen paket resmi. Kurir lain juga sering bingung mengantar ke sini."],
+	]},
+	6: {"title": "Bab 6: Mitra Resmi Agen Paket", "lines": [
+		["Mang Ujang", "Selamat, Bu Rahma! Mulai hari ini warung ini mitra resmi agen paket."],
+		["Bu Rahma", "Timbangan dan rak paket sudah siap. Semoga paket warga aman sampai tujuan."],
+		["Dimas", "Sekarang kita punya dua sumber uang: warung dan paket. Ibu hebat!"],
+	]},
+	7: {"title": "Bab 7: Paket yang Hilang", "lines": [
+		["Pak RT", "Bu, paket tetangga sempat tertukar kemarin. Untung ketemu."],
+		["Bu Rahma", "Mulai hari ini ada CCTV. Semua paket harus tercatat dengan teliti."],
+		["Dimas", "Kepercayaan itu modal terbesar usaha, Bu."],
+	]},
+	8: {"title": "Bab 8: WiFi Gratis", "lines": [
+		["Dimas", "WiFi gratis di warung! Anak-anak muda pasti betah nongkrong."],
+		["Bu Rahma", "Asal mereka tetap jajan dan jangan lupa pulang waktu magrib."],
+		["Mak Isah", "Cucu saya sekarang minta diantar ke warung terus. Katanya sinyalnya kencang."],
+	]},
+	9: {"title": "Bab 9: Ruang Sortir", "lines": [
+		["Mang Ujang", "Paketnya sekarang banyak sekali. Ruang sortir di belakang ini sangat membantu."],
+		["Bu Rahma", "Dulu warung ini cuma lima rak. Sekarang timnya hampir sepuluh orang."],
+		["Dimas", "Bu, kuliahku hampir selesai. Aku mau pulang bantu kelola."],
+	]},
+	10: {"title": "Bab 10: Buah Bibir Sekecamatan", "lines": [
+		["Pak Camat", "Warung Bu Rahma dijadikan contoh usaha desa. Hebat sekali!"],
+		["Bu Rahma", "Terima kasih, Pak. Ini hasil kerja bersama seluruh tim dan warga."],
+		["Dimas", "Bu, Bapak pasti bangga. Warung ini bukan hanya warung lagi, tapi harapan kampung."],
+	]},
 }
 
 const TRAITS := {
@@ -83,7 +188,7 @@ const TRAITS := {
 	"Ceroboh": {"desc": "Cepat tapi sering salah.", "speed_mult": 1.25, "care_add": -3, "friendly_add": 0, "drain": 1.0, "absent": 0.05},
 	"Perfeksionis": {"desc": "Lambat tapi nyaris tanpa salah.", "speed_mult": 0.8, "care_add": 3, "friendly_add": 0, "drain": 1.0, "absent": 0.05},
 	"Suka ngobrol": {"desc": "Ramah tapi mengurangi kecepatan.", "speed_mult": 0.85, "care_add": 0, "friendly_add": 2, "drain": 1.0, "absent": 0.05},
-	"Kuat angkat": {"desc": "Hebat di gudang (kapasitas gudang x1,5).", "speed_mult": 1.0, "care_add": 0, "friendly_add": 0, "drain": 1.0, "absent": 0.05},
+	"Kuat angkat": {"desc": "Kurir membawa muatan 15% lebih banyak.", "speed_mult": 1.0, "care_add": 0, "friendly_add": 0, "drain": 1.0, "absent": 0.05},
 	"Sering izin": {"desc": "Kehadiran tidak stabil (25% izin).", "speed_mult": 1.0, "care_add": 0, "friendly_add": 0, "drain": 1.0, "absent": 0.25},
 	"Pemimpin": {"desc": "Menaikkan performa tim sebesar 4%.", "speed_mult": 1.0, "care_add": 0, "friendly_add": 0, "drain": 1.0, "absent": 0.05},
 }
@@ -131,3 +236,51 @@ static func assign_fleet(couriers: Array, vehicles: Array) -> Array:
 			v = vs[i]
 		result.append({"emp": cs[i], "veh": v})
 	return result
+
+
+# ---------------------------------------------------------------- hitungan level
+
+static func upgrade_for(level: int) -> Dictionary:
+	for u in UPGRADES:
+		if int(u["level"]) == level:
+			return u
+	return {}
+
+
+static func customer_mult(level: int) -> float:
+	var m: float = 1.0
+	for u in UPGRADES:
+		if int(u["level"]) <= level:
+			m *= float(u["cust"])
+	return m
+
+
+static func extra_slots(level: int) -> int:
+	var n: int = 0
+	for u in UPGRADES:
+		if int(u["level"]) <= level:
+			n += int(u["slots"])
+	return n
+
+
+static func extra_park(level: int) -> int:
+	var n: int = 0
+	for u in UPGRADES:
+		if int(u["level"]) <= level:
+			n += int(u["park"])
+	return n
+
+
+static func pkg_mult(level: int) -> float:
+	return float(PKG_MULT[clampi(level, 1, MAX_LEVEL) - 1])
+
+
+static func shelf_cap(level: int) -> int:
+	return SHELF_BASE + SHELF_PER_LEVEL * level
+
+
+static func stock_price(cat: String, level: int) -> int:
+	var price: int = int(STOCK[cat]["price"])
+	if cat == "minuman" and level >= 3:
+		price += COOLER_PRICE_BONUS
+	return price

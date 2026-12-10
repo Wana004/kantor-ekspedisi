@@ -33,6 +33,9 @@ var company: String = "Kilat Express"
 var employees: Array = []
 var vehicles: Array = []
 var incoming: int = 60
+var lvl: int = 1
+var cust_est: int = 40
+var run_shop: int = 0
 
 var phase: float = 0.36
 var tt: float = 0.0
@@ -70,12 +73,14 @@ func _ready() -> void:
 
 # ---------------------------------------------------------------- data dari luar
 
-func set_data(oid: String, cname: String, emps: Array, vehs: Array, incoming_est: int) -> void:
-	office_id = oid if GameData.OFFICES.has(oid) else "ruko"
+func set_data(oid: String, cname: String, emps: Array, vehs: Array, incoming_est: int, level_now: int = 1, customers_est: int = 40) -> void:
+	office_id = oid if GameData.OFFICES.has(oid) else "desa"
 	company = cname
 	employees = emps
 	vehicles = vehs
 	incoming = incoming_est
+	lvl = clampi(level_now, 1, GameData.MAX_LEVEL)
+	cust_est = customers_est
 	var h: int = 0
 	for i in range(company.length()):
 		h += company.unicode_at(i) * (i + 1)
@@ -91,10 +96,11 @@ func set_data(oid: String, cname: String, emps: Array, vehs: Array, incoming_est
 
 
 ## Mainkan animasi satu hari kerja. Sinyal day_finished muncul setelah selesai.
-func play_day(revenue: int) -> void:
+func play_day(parcel_revenue: int, shop_revenue: int = 0) -> void:
 	running = true
 	run_p = 0.0
-	run_revenue = revenue
+	run_revenue = parcel_revenue
+	run_shop = shop_revenue
 	_fired = {}
 	floaters = []
 	phase = 0.27
@@ -177,6 +183,13 @@ func _process(delta: float) -> void:
 
 
 func _check_floaters() -> void:
+	# penjualan warung: koin muncul di konter
+	for i in range(10):
+		var th: float = 0.08 + 0.055 * float(i)
+		var key: String = "s%d" % i
+		if run_p >= th and not _fired.has(key):
+			_fired[key] = true
+			floaters.append({"x": 210.0 + float(i % 3) * 30.0, "y": H - 330.0, "text": "+" + UI.rp(run_shop / 10), "age": 0.0, "c": Color(1.0, 0.82, 0.3)})
 	var n: int = _pairs.size()
 	if n == 0:
 		return
@@ -185,7 +198,7 @@ func _check_floaters() -> void:
 		var ret_end: float = _return_start(i, n) + 0.16
 		if run_p >= ret_end and not _fired.has(i):
 			_fired[i] = true
-			floaters.append({"x": _spot_x(i, n), "y": H - 150.0, "text": "+" + UI.rp(share), "age": 0.0})
+			floaters.append({"x": _spot_x(i, n), "y": H - 150.0, "text": "+" + UI.rp(share), "age": 0.0, "c": Color(0.35, 1.0, 0.65)})
 
 
 func _stagger(n: int) -> float:
@@ -420,14 +433,7 @@ func _draw_ground(sw: float) -> void:
 # ---------------------------------------------------------------- bangunan
 
 func _draw_building(by: float) -> void:
-	if office_id == "ruko":
-		_b_ruko(by)
-	elif office_id == "gudang":
-		_b_gudang(by)
-	elif office_id == "kios":
-		_b_kios(by)
-	else:
-		_b_desa(by)
+	_b_warung(by)
 
 
 func _interior(x0: float, x1: float, ytop: float, ybot: float, wall: Color, floor_c: Color) -> void:
@@ -470,42 +476,6 @@ func _rack(x: float, y: float, w: float, rows: int, seed_v: int) -> void:
 			k += 1
 
 
-func _floor_slots(x0: float, x1: float) -> Array:
-	var inside: Array = []
-	for pos in ["sortir", "gudang", "cs"]:
-		for e in employees:
-			if e["pos"] == pos:
-				inside.append(e)
-	var res: Array = []
-	var n: int = inside.size()
-	for i in range(n):
-		res.append({"e": inside[i], "x": x0 + (x1 - x0) * (float(i) + 0.5) / float(maxi(n, 1))})
-	return res
-
-
-func _staff(x0: float, x1: float, fy: float) -> void:
-	var slots: Array = _floor_slots(x0, x1)
-	for sl in slots:
-		var e: Dictionary = sl["e"]
-		var x: float = float(sl["x"])
-		var pos: String = e["pos"]
-		if pos == "sortir":
-			_desk_person(x, fy, e)
-		elif pos == "gudang":
-			_rack(x - 70.0, fy - 6.0, 66.0, 2, int(e["id"]))
-			_person(x + 20.0, fy, e, "carry", tt + float(e["id"]))
-		else:
-			_person(x, fy, e, "stand", tt + float(e["id"]))
-			# konter
-			draw_rect(Rect2(x + 10.0, fy - 50.0, 74.0, 50.0), _nc(Color("8b5a2b")))
-			draw_rect(Rect2(x + 6.0, fy - 54.0, 82.0, 8.0), _nc(Color("c58b4a")))
-			draw_rect(Rect2(x + 30.0, fy - 78.0, 26.0, 20.0), _nc(Color("2b3350")))
-			draw_rect(Rect2(x + 33.0, fy - 75.0, 20.0, 14.0), Color("8fd3ff") if _dark < 0.5 else Color("ffe9a8"))
-	if slots.is_empty():
-		_rack(x0 + 30.0, fy - 6.0, 90.0, 3, 1)
-		_rack(x1 - 130.0, fy - 6.0, 90.0, 2, 4)
-
-
 func _desk_person(x: float, fy: float, e: Dictionary) -> void:
 	# kursi, orang duduk, meja + monitor
 	draw_rect(Rect2(x - 22.0, fy - 28.0, 28.0, 6.0), _nc(Color("333a52")))
@@ -525,168 +495,14 @@ func _desk_person(x: float, fy: float, e: Dictionary) -> void:
 
 # --- ruko
 
-func _b_ruko(by: float) -> void:
-	var x0: float = 60.0
-	var x1: float = 650.0
-	var gh: float = 190.0
-	var top: float = by - gh - 130.0
-	# lantai atas
-	draw_rect(Rect2(x0, top, x1 - x0, 130.0), _nc(brand.lightened(0.62)))
-	draw_rect(Rect2(x0 - 8.0, top - 14.0, x1 - x0 + 16.0, 16.0), _nc(brand.darkened(0.15)))
-	for i in range(3):
-		var wx: float = x0 + 40.0 + float(i) * 180.0
-		draw_rect(Rect2(wx, top + 30.0, 110.0, 76.0), _nc(Color("33415c")))
-		var gl: Color = Color("a9dcff") if _dark < 0.5 else Color("ffd98a")
-		draw_rect(Rect2(wx + 5.0, top + 35.0, 100.0, 66.0), gl if _dark > 0.4 else _nc(gl))
-		draw_line(Vector2(wx + 55.0, top + 35.0), Vector2(wx + 55.0, top + 101.0), _nc(Color("33415c")), 4.0)
-		draw_rect(Rect2(wx - 6.0, top + 104.0, 122.0, 8.0), _nc(Color("33415c")))
-		if _dark > 0.4:
-			_glow(wx + 55.0, top + 68.0, 90.0, Color("ffd98a"))
-	# tandon di atap
-	draw_rect(Rect2(x1 - 90.0, top - 64.0, 64.0, 50.0), _nc(Color("3a8fd6")))
-	draw_rect(Rect2(x1 - 94.0, top - 68.0, 72.0, 8.0), _nc(Color("2a6aa6")))
-	draw_rect(Rect2(x1 - 80.0, top - 14.0, 6.0, 12.0), _nc(Color("555")))
-	draw_rect(Rect2(x1 - 44.0, top - 14.0, 6.0, 12.0), _nc(Color("555")))
-	# papan nama
-	_sign(x0 + 24.0, top + 4.0, x1 - x0 - 48.0, 28.0, 22)
-	# lantai dasar (terbuka)
-	_interior(x0 + 14.0, x1 - 14.0, by - gh, by, Color("f3e3c3"), Color("b78a5c"))
-	_staff(x0 + 40.0, x1 - 60.0, by - 14.0)
-	# tiang
-	draw_rect(Rect2(x0, by - gh, 16.0, gh), _nc(brand.lightened(0.45)))
-	draw_rect(Rect2(x1 - 16.0, by - gh, 16.0, gh), _nc(brand.lightened(0.45)))
-	_awning(x0, x1, by - gh - 4.0, 34.0, 12)
-	_plant(x0 - 8.0, by + 4.0)
-
 
 # --- gudang
-
-func _b_gudang(by: float) -> void:
-	var x0: float = 36.0
-	var x1: float = 740.0
-	var hh: float = 250.0
-	var top: float = by - hh
-	draw_rect(Rect2(x0, top, x1 - x0, hh), _nc(Color("b8c4d6")))
-	var ly: float = top
-	while ly < by:
-		draw_rect(Rect2(x0, ly, x1 - x0, 2.0), _nc(Color("98a6bb")))
-		ly += 14.0
-	# atap berpelana
-	var mid: float = (x0 + x1) * 0.5
-	_poly([Vector2(x0 - 22.0, top + 8.0), Vector2(mid, top - 78.0), Vector2(x1 + 22.0, top + 8.0)], _nc(Color("69788f")))
-	_poly([Vector2(x0 - 22.0, top + 8.0), Vector2(mid, top - 78.0), Vector2(mid, top - 62.0), Vector2(x0 - 22.0, top + 22.0)], _nc(Color("57657b")))
-	# papan nama besar
-	_sign(mid - 190.0, top - 40.0, 380.0, 38.0, 26)
-	# dua bay terbuka
-	var bays: Array = [[x0 + 30.0, mid - 22.0], [mid + 22.0, x1 - 30.0]]
-	var idx: int = 0
-	for b in bays:
-		var bx0: float = float(b[0])
-		var bx1: float = float(b[1])
-		_interior(bx0, bx1, by - 200.0, by, Color("d7dce6"), Color("8c93a1"))
-		# rolling door yang terangkat
-		var d: float = by - 200.0
-		draw_rect(Rect2(bx0, d, bx1 - bx0, 40.0), _nc(Color("8794a8")))
-		var rl: float = d
-		while rl < d + 40.0:
-			draw_rect(Rect2(bx0, rl, bx1 - bx0, 2.0), _nc(Color("6d7a8f")))
-			rl += 7.0
-		if idx == 0:
-			_staff(bx0 + 30.0, bx1 - 20.0, by - 14.0)
-		else:
-			_rack(bx0 + 20.0, by - 16.0, 110.0, 4, 2)
-			_rack(bx0 + 150.0, by - 16.0, 110.0, 3, 5)
-			# palet
-			for k in range(3):
-				_box(bx1 - 130.0 + float(k) * 36.0, by - 50.0, 32.0, 34.0, Color("c8955a"))
-		idx += 1
-	draw_rect(Rect2(mid - 22.0, top + 40.0, 44.0, hh - 40.0), _nc(Color("8794a8")))
-	draw_rect(Rect2(x0, by - 6.0, x1 - x0, 6.0), _nc(Color("7f8797")))
 
 
 # --- kios
 
-func _b_kios(by: float) -> void:
-	var x0: float = 90.0
-	var x1: float = 620.0
-	var hh: float = 215.0
-	var top: float = by - hh
-	# kios tetangga
-	_neighbor(0.0, 90.0, by, 170.0, Color("3ba776"), Color("ffd24a"))
-	_neighbor(x1, x1 + 130.0, by, 180.0, Color("8a5cf6"), Color("f4f7fb"))
-	# badan
-	draw_rect(Rect2(x0, top, x1 - x0, hh), _nc(Color("fbf1da")))
-	draw_rect(Rect2(x0 - 6.0, top - 12.0, x1 - x0 + 12.0, 16.0), _nc(brand.darkened(0.1)))
-	_sign(x0 + 20.0, top - 56.0, x1 - x0 - 40.0, 40.0, 24)
-	# bendera pasar
-	var fx: float = x0 - 20.0
-	var k: int = 0
-	draw_line(Vector2(x0 - 20.0, top - 10.0), Vector2(x1 + 60.0, top - 22.0), _nc(Color("444")), 2.0)
-	while fx < x1 + 56.0:
-		var fcol: Color = [Color("ff5a5f"), Color("ffd24a"), Color("3ba776"), Color("4aa8ff")][k % 4]
-		_poly([Vector2(fx, top - 10.0 - (fx - x0) * 0.02), Vector2(fx + 16.0, top - 9.0 - (fx - x0) * 0.02), Vector2(fx + 8.0, top + 8.0 - (fx - x0) * 0.02)], _nc(fcol))
-		fx += 24.0
-		k += 1
-	# dalam kios
-	_interior(x0 + 12.0, x1 - 12.0, top + 8.0, by, Color("fff4d6"), Color("c7a57a"))
-	_staff(x0 + 40.0, x1 - 60.0, by - 14.0)
-	# etalase depan
-	draw_rect(Rect2(x0 + 12.0, by - 44.0, x1 - x0 - 24.0, 44.0), _nc(Color("a8733d")))
-	draw_rect(Rect2(x0 + 8.0, by - 50.0, x1 - x0 - 16.0, 8.0), _nc(Color("d49a58")))
-	for i in range(5):
-		_box(x0 + 40.0 + float(i) * 96.0, by - 78.0, 34.0, 28.0, Color("c8955a"))
-	_awning(x0, x1, top + 4.0, 44.0, 16, true)
-
-
-func _neighbor(x0: float, x1: float, by: float, hh: float, wall: Color, awn: Color) -> void:
-	draw_rect(Rect2(x0, by - hh, x1 - x0, hh), _nc(wall.lightened(0.3)))
-	draw_rect(Rect2(x0 + 8.0, by - hh * 0.62, x1 - x0 - 16.0, hh * 0.62), _nc(Color("fff4d6").darkened(0.12)))
-	var sx: float = x0
-	var i: int = 0
-	while sx < x1:
-		draw_rect(Rect2(sx, by - hh * 0.64, minf(18.0, x1 - sx), 22.0), _nc(awn if i % 2 == 0 else Color("fdfdfd")))
-		sx += 18.0
-		i += 1
-
 
 # --- desa
-
-func _b_desa(by: float) -> void:
-	var x0: float = 120.0
-	var x1: float = 580.0
-	var hh: float = 170.0
-	var top: float = by - hh
-	# pohon kelapa
-	_palm(60.0, by + 4.0, 1.0)
-	_palm(680.0, by + 4.0, 0.9)
-	# dinding kayu
-	draw_rect(Rect2(x0, top, x1 - x0, hh), _nc(Color("a8733d")))
-	var px: float = x0
-	while px < x1:
-		draw_line(Vector2(px, top), Vector2(px, by), _nc(Color("8b5a2b")), 2.0)
-		px += 22.0
-	# atap joglo
-	_poly([Vector2(x0 - 44.0, top + 12.0), Vector2(x0 + 60.0, top - 74.0), Vector2(x1 - 60.0, top - 74.0), Vector2(x1 + 44.0, top + 12.0)], _nc(Color("b5452f")))
-	var rx: float = x0 - 30.0
-	var j: int = 0
-	while rx < x1 + 30.0:
-		draw_line(Vector2(rx, top + 8.0), Vector2(rx + 18.0, top - 70.0 + absf(rx - (x0 + x1) * 0.5) * 0.0), _nc(Color("8f3322")), 2.0)
-		rx += 24.0
-		j += 1
-	_poly([Vector2(x0 + 60.0, top - 74.0), Vector2(x1 - 60.0, top - 74.0), Vector2(x1 - 90.0, top - 110.0), Vector2(x0 + 90.0, top - 110.0)], _nc(Color("9c3a28")))
-	# papan nama kayu
-	_sign(x0 + 80.0, top - 70.0, x1 - x0 - 160.0, 30.0, 20)
-	# ruang dalam
-	_interior(x0 + 18.0, x1 - 18.0, top + 14.0, by, Color("f0dcb4"), Color("a97b4f"))
-	_staff(x0 + 50.0, x1 - 50.0, by - 14.0)
-	# pagar teras
-	draw_rect(Rect2(x0 - 26.0, by - 40.0, x1 - x0 + 52.0, 6.0), _nc(Color("6e4520")))
-	var fx: float = x0 - 22.0
-	while fx < x1 + 22.0:
-		draw_rect(Rect2(fx, by - 40.0, 5.0, 40.0), _nc(Color("6e4520")))
-		fx += 26.0
-	# teras
-	draw_rect(Rect2(x0 - 30.0, by - 6.0, x1 - x0 + 60.0, 8.0), _nc(Color("8b5a2b")))
 
 
 # ---------------------------------------------------------------- perabot bangunan
@@ -741,7 +557,9 @@ func _person(x: float, y: float, e: Dictionary, mode: String, ph: float, flip: b
 	var hair: Color = _nc(HAIR[(id * 3) % HAIR.size()])
 	var pos: String = str(e.get("pos", "sortir"))
 	var shirt: Color = _nc(GameData.POSITION_COLOR.get(pos, Color.WHITE))
-	if pos == "pedestrian":
+	if pos == "owner":
+		shirt = _nc(Color("d96a8c"))
+	if pos == "pedestrian" or pos == "customer":
 		var pal: Array = [Color("e8453c"), Color("8d99ae"), Color("2a9d8f"), Color("e9c46a"), Color("c77dff")]
 		shirt = _nc(pal[id % pal.size()])
 	var pants: Color = _nc(Color("2b3350"))
@@ -794,8 +612,13 @@ func _torso(x: float, y: float, shirt: Color, pos: String, h: float) -> void:
 
 
 func _head(x: float, y: float, skin: Color, hair: Color, pos: String, ph: float) -> void:
-	draw_circle(Vector2(x - 2.0, y - 2.0), 15.0, hair)
-	draw_circle(Vector2(x + 1.0, y + 1.0), 13.0, skin)
+	if pos == "owner":
+		draw_circle(Vector2(x - 2.0, y), 18.0, _nc(Color("2a9d8f")))
+		draw_rect(Rect2(x - 18.0, y, 20.0, 22.0), _nc(Color("2a9d8f")))
+		draw_circle(Vector2(x + 3.0, y + 2.0), 12.0, skin)
+	else:
+		draw_circle(Vector2(x - 2.0, y - 2.0), 15.0, hair)
+		draw_circle(Vector2(x + 1.0, y + 1.0), 13.0, skin)
 	draw_rect(Rect2(x - 6.0, y + 10.0, 10.0, 6.0), skin)
 	draw_circle(Vector2(x + 5.0, y), 1.9, Color("1d1a1a"))
 	draw_circle(Vector2(x + 10.0, y), 1.9, Color("1d1a1a"))
@@ -863,7 +686,7 @@ func _veh_box(x: float, y: float, flip: bool, rot: float, col: Color, big: bool,
 	draw_rect(Rect2(x_back, -104.0, cab_x - x_back - 3.0, 22.0), _nc(col))
 	draw_rect(Rect2(x_back, -52.0, cab_x - x_back - 3.0, 8.0), _nc(col))
 	var fsz: int = 16
-	_text(company.to_upper(), x_back, -64.0, fsz, _nc(col.darkened(0.2)), cab_x - x_back - 3.0)
+	_text(_short_name(), x_back, -64.0, fsz, _nc(col.darkened(0.2)), cab_x - x_back - 3.0)
 	draw_rect(Rect2(x_back, -24.0, len - 4.0, 8.0), _nc(Color("3a4052")))
 	# kabin
 	_poly([Vector2(cab_x, -88.0), Vector2(cab_x + 26.0, -88.0), Vector2(cab_x + 46.0, -56.0), Vector2(cab_x + 48.0, -24.0), Vector2(cab_x, -24.0)], _nc(col))
@@ -889,7 +712,7 @@ func _veh_truk(x: float, y: float, flip: bool, rot: float, col: Color, driver: D
 	draw_rect(Rect2(x_back, -128.0, cab_x - x_back - 3.0, 100.0), _nc(Color("f4f7fb")))
 	draw_rect(Rect2(x_back, -128.0, cab_x - x_back - 3.0, 24.0), _nc(col))
 	draw_rect(Rect2(x_back, -62.0, cab_x - x_back - 3.0, 10.0), _nc(col))
-	_text(company.to_upper(), x_back, -80.0, 20, _nc(col.darkened(0.2)), cab_x - x_back - 3.0)
+	_text(_short_name(), x_back, -80.0, 18, _nc(col.darkened(0.2)), cab_x - x_back - 3.0)
 	draw_rect(Rect2(x_back, -28.0, len - 4.0, 10.0), _nc(Color("3a4052")))
 	_poly([Vector2(cab_x, -98.0), Vector2(cab_x + 32.0, -98.0), Vector2(cab_x + 54.0, -62.0), Vector2(cab_x + 56.0, -28.0), Vector2(cab_x, -28.0)], _nc(col))
 	_poly([Vector2(cab_x + 6.0, -92.0), Vector2(cab_x + 28.0, -92.0), Vector2(cab_x + 44.0, -66.0), Vector2(cab_x + 6.0, -66.0)], _nc(Color("bfe4ff")))
@@ -958,13 +781,9 @@ func _veh_truck_bg(x: float, y: float, flip: bool, rot: float, ci: int) -> void:
 # ---------------------------------------------------------------- lahan parkir dan armada
 
 func _lot_x() -> float:
-	if office_id == "gudang":
-		return 640.0
-	if office_id == "kios":
-		return 520.0
-	if office_id == "desa":
-		return 480.0
-	return 550.0
+	if lvl >= 9:
+		return 770.0
+	return 520.0
 
 
 func _spot_x(i: int, n: int) -> float:
@@ -984,7 +803,7 @@ func _spots() -> Array:
 		total += _veh_width(it["veh"])
 	var gap: float = 10.0
 	var need: float = total + gap * float(maxi(items.size() - 1, 0))
-	_vs = clampf(span / maxf(need, 1.0), 0.62, 1.0)
+	_vs = clampf(span / maxf(need, 1.0), 0.55 if lvl >= 9 else 0.62, 1.0)
 	var res: Array = []
 	var cx: float = start
 	for it in items:
@@ -1146,10 +965,250 @@ func _draw_floaters() -> void:
 		var px: float = float(f["x"]) - 130.0
 		var py: float = float(f["y"]) - a * 48.0
 		draw_string_outline(font, Vector2(px, py), str(f["text"]), HORIZONTAL_ALIGNMENT_CENTER, 260.0, 30, 6, Color(0.05, 0.2, 0.12, alpha))
-		draw_string(font, Vector2(px, py), str(f["text"]), HORIZONTAL_ALIGNMENT_CENTER, 260.0, 30, Color(0.35, 1.0, 0.65, alpha))
+		var fc: Color = f.get("c", Color(0.35, 1.0, 0.65))
+		draw_string(font, Vector2(px, py), str(f["text"]), HORIZONTAL_ALIGNMENT_CENTER, 260.0, 30, Color(fc.r, fc.g, fc.b, alpha))
 
 
 func _draw_night_overlay() -> void:
 	# selubung biru tipis agar malam terasa
 	if _dark > 0.05:
 		draw_rect(Rect2(0, 0, W, H), Color(0.04, 0.08, 0.24, _dark * 0.16))
+
+
+# ================================================================ warung
+
+func _owner() -> Dictionary:
+	return {"id": 900, "pos": "owner", "rest": false, "stamina": 100.0}
+
+
+func _group(pos: String) -> Array:
+	var res: Array = []
+	for e in employees:
+		if e["pos"] == pos or (pos == "kasir" and e["pos"] == "gudang"):
+			res.append(e)
+	return res
+
+
+func _b_warung(by: float) -> void:
+	var x0: float = 70.0
+	var x1: float = 620.0
+	var hh: float = 232.0
+	var top: float = by - hh
+	var ytop: float = top + 66.0
+	if office_id == "desa":
+		_palm(34.0, by + 6.0, 0.95)
+	if office_id == "ruko" or office_id == "kios":
+		_plant(x0 - 12.0, by + 4.0)
+	if lvl >= 9:
+		_annex(x1, by)
+	# tembok
+	draw_rect(Rect2(x0, top, x1 - x0, hh), _nc(Color("ecdcb8")))
+	draw_rect(Rect2(x0, by - 26.0, x1 - x0, 26.0), _nc(Color("b98f5a")))
+	# atap seng
+	_poly([Vector2(x0 - 26.0, top + 20.0), Vector2(x1 + 26.0, top - 12.0), Vector2(x1 + 26.0, top + 8.0), Vector2(x0 - 26.0, top + 40.0)], _nc(Color("8693a5")))
+	var rx: float = x0 - 22.0
+	while rx < x1 + 24.0:
+		draw_line(Vector2(rx, top + 22.0 - (rx - x0) * 0.058), Vector2(rx, top + 40.0 - (rx - x0) * 0.058), _nc(Color("6e7b8e")), 2.0)
+		rx += 14.0
+	draw_rect(Rect2(x0 - 26.0, top + 38.0, x1 - x0 + 52.0, 4.0), _nc(Color("5b6779")))
+	# papan nama
+	var sign_w: float = (x1 - x0 - 110.0) if lvl >= 6 else (x1 - x0 - 50.0)
+	if lvl >= 10:
+		draw_rect(Rect2(x0 + 14.0, top + 8.0, sign_w + 12.0, 52.0), _nc(brand.darkened(0.35)))
+		_sign(x0 + 20.0, top + 12.0, sign_w, 44.0, 30)
+	else:
+		_sign(x0 + 24.0, top + 20.0, sign_w - 4.0, 38.0, 24)
+	if lvl >= 6:
+		var px: float = x0 + 24.0 + sign_w
+		draw_rect(Rect2(px, top + 20.0, 110.0, 38.0), _nc(Color("1f7ae0")))
+		draw_rect(Rect2(px + 3.0, top + 23.0, 104.0, 32.0), _nc(Color("3d97ff")))
+		_text("AGEN", px, top + 38.0, 15, Color(1, 1, 1), 110.0)
+		_text("PAKET", px, top + 53.0, 15, Color(1, 1, 1), 110.0)
+	if lvl >= 8:
+		_wifi(x1 - 26.0, top + 112.0)
+	if lvl >= 10:
+		var bx: float = x0 - 20.0
+		var k: int = 0
+		while bx < x1 + 20.0:
+			var bc: Color = [Color("ff5a5f"), Color("ffd24a"), Color("3ba776"), Color("4aa8ff")][k % 4]
+			draw_circle(Vector2(bx, top + 46.0 + sin(bx * 0.05) * 3.0), 4.0, Color(bc.r, bc.g, bc.b, 0.4 + 0.6 * _dark))
+			_glow(bx, top + 46.0, 22.0, bc)
+			bx += 26.0
+			k += 1
+	# ruang dalam
+	_interior(x0 + 16.0, x1 - 16.0, ytop, by, Color("f7e7c6"), Color("b78a5c"))
+	# jajanan gantung
+	var gx: float = x0 + 30.0
+	var gi: int = 0
+	draw_line(Vector2(x0 + 24.0, ytop + 30.0), Vector2(x0 + 256.0, ytop + 36.0), _nc(Color("6b4a2a")), 2.0)
+	while gx < x0 + 250.0:
+		var gc: Color = [Color("ff8a1f"), Color("e8453c"), Color("ffd24a"), Color("3ba776"), Color("4aa8ff")][gi % 5]
+		draw_rect(Rect2(gx, ytop + 31.0 + float(gi) * 0.45, 12.0, 20.0), _nc(gc))
+		gx += 18.0
+		gi += 1
+	# rak barang dan kulkas
+	_rack(x0 + 266.0, by - 16.0, 100.0, 3, 3)
+	if lvl >= 3:
+		_fridge(x0 + 380.0, by - 16.0)
+	else:
+		_rack(x0 + 380.0, by - 16.0, 70.0, 3, 5)
+	# sudut paket
+	if lvl >= 6:
+		_rack(x0 + 456.0, by - 16.0, 74.0, 2, 8)
+		draw_rect(Rect2(x0 + 466.0, by - 62.0, 54.0, 6.0), _nc(Color("8b5a2b")))
+		draw_rect(Rect2(x0 + 474.0, by - 80.0, 38.0, 6.0), _nc(Color("23283a")))
+		draw_rect(Rect2(x0 + 488.0, by - 74.0, 10.0, 12.0), _nc(Color("5b6274")))
+	else:
+		_rack(x0 + 456.0, by - 16.0, 74.0, 3, 9)
+	# karyawan
+	_warung_staff(x0, x1, by)
+	# konter
+	_counter(x0 + 24.0, by)
+	# tenda
+	if lvl >= 4:
+		_awning(x0, x1, ytop - 6.0, 36.0, 14)
+		_outdoor_seating(x0 + 340.0, by)
+	# tiang
+	draw_rect(Rect2(x0, ytop, 16.0, by - ytop), _nc(Color("d6c29a")))
+	draw_rect(Rect2(x1 - 16.0, ytop, 16.0, by - ytop), _nc(Color("d6c29a")))
+	if lvl >= 7:
+		_cctv(x1 - 22.0, ytop + 4.0)
+	_customers(x0, by)
+
+
+func _counter(x: float, by: float) -> void:
+	draw_rect(Rect2(x, by - 62.0, 226.0, 62.0), _nc(Color("8b5a2b")))
+	var px: float = x + 8.0
+	while px < x + 224.0:
+		draw_line(Vector2(px, by - 58.0), Vector2(px, by - 4.0), _nc(Color("6e4520")), 2.0)
+		px += 24.0
+	draw_rect(Rect2(x - 6.0, by - 68.0, 238.0, 9.0), _nc(Color("c58b4a")))
+	# etalase kaca
+	if lvl >= 2:
+		var ex: float = x + 18.0
+		draw_rect(Rect2(ex, by - 106.0, 124.0, 38.0), Color(0.75, 0.9, 1.0, 0.30))
+		for i in range(5):
+			var gc: Color = [Color("ff8a1f"), Color("e8453c"), Color("ffd24a"), Color("3ba776"), Color("4aa8ff")][i % 5]
+			draw_rect(Rect2(ex + 8.0 + float(i) * 22.0, by - 92.0, 16.0, 22.0), _nc(gc))
+		draw_rect(Rect2(ex, by - 106.0, 124.0, 38.0), _nc(Color("5b6274")), false, 3.0)
+	# timbangan paket
+	if lvl >= 6:
+		draw_rect(Rect2(x + 150.0, by - 82.0, 30.0, 14.0), _nc(Color("23283a")))
+		draw_rect(Rect2(x + 154.0, by - 78.0, 22.0, 6.0), Color("8fd3ff") if _dark < 0.5 else Color("ffe9a8"))
+	# QRIS
+	if lvl >= 5:
+		var qx: float = x + 190.0
+		draw_rect(Rect2(qx, by - 112.0, 32.0, 44.0), _nc(Color("fdfdfd")))
+		draw_rect(Rect2(qx, by - 112.0, 32.0, 8.0), _nc(Color("e8453c")))
+		for r in range(4):
+			for c in range(4):
+				if (r * 3 + c * 5 + r * c) % 3 != 0:
+					draw_rect(Rect2(qx + 4.0 + float(c) * 6.0, by - 100.0 + float(r) * 7.0, 5.0, 6.0), Color("23283a"))
+	# lampu pesan di bawah kulkas dll dilewati
+
+
+func _fridge(x: float, y: float) -> void:
+	draw_rect(Rect2(x, y - 124.0, 62.0, 124.0), _nc(Color("dfe6f0")))
+	draw_rect(Rect2(x + 5.0, y - 116.0, 52.0, 100.0), Color(0.75, 0.93, 1.0, 1.0) if _dark < 0.5 else Color(0.85, 0.97, 1.0, 1.0))
+	for r in range(3):
+		var sy: float = y - 100.0 + float(r) * 32.0
+		draw_rect(Rect2(x + 5.0, sy + 26.0, 52.0, 3.0), _nc(Color("9db0cf")))
+		for k in range(3):
+			var bc: Color = [Color("e8453c"), Color("3ba776"), Color("ffb627")][(r + k) % 3]
+			draw_rect(Rect2(x + 10.0 + float(k) * 16.0, sy + 6.0, 10.0, 20.0), _nc(bc))
+	draw_rect(Rect2(x + 52.0, y - 90.0, 3.0, 30.0), _nc(Color("5b6274")))
+	_glow(x + 31.0, y - 70.0, 70.0, Color("bfeaff"))
+
+
+func _wifi(x: float, y: float) -> void:
+	draw_circle(Vector2(x, y), 16.0, _nc(Color("1f7ae0")))
+	for i in range(3):
+		draw_arc(Vector2(x, y + 7.0), 5.0 + float(i) * 5.0, -PI * 0.8, -PI * 0.2, 10, Color(1, 1, 1), 2.0)
+	draw_circle(Vector2(x, y + 7.0), 2.0, Color(1, 1, 1))
+
+
+func _cctv(x: float, y: float) -> void:
+	draw_rect(Rect2(x - 4.0, y - 4.0, 8.0, 10.0), _nc(Color("5b6274")))
+	draw_rect(Rect2(x - 14.0, y + 4.0, 22.0, 11.0), _nc(Color("3a4052")))
+	draw_circle(Vector2(x - 14.0, y + 9.0), 5.0, Color("11131a"))
+	if sin(tt * 3.0) > 0.0:
+		draw_circle(Vector2(x + 4.0, y + 8.0), 2.2, Color("ff3b3b"))
+
+
+func _outdoor_seating(x: float, by: float) -> void:
+	var y: float = by + 34.0
+	draw_rect(Rect2(x - 22.0, y - 40.0, 44.0, 5.0), _nc(Color("f4f7fb")))
+	draw_rect(Rect2(x - 3.0, y - 36.0, 6.0, 36.0), _nc(Color("c9ccd3")))
+	draw_rect(Rect2(x - 10.0, y - 46.0, 8.0, 7.0), _nc(Color("fdfdfd")))
+	draw_rect(Rect2(x + 4.0, y - 46.0, 8.0, 7.0), _nc(Color("fdfdfd")))
+	for sx in [-46.0, 30.0]:
+		draw_rect(Rect2(x + sx, y - 30.0, 18.0, 4.0), _nc(Color("e8453c")))
+		draw_rect(Rect2(x + sx + (0.0 if sx < 0.0 else 14.0), y - 56.0, 4.0, 28.0), _nc(Color("e8453c")))
+		draw_rect(Rect2(x + sx + 2.0, y - 26.0, 3.0, 26.0), _nc(Color("a82f28")))
+		draw_rect(Rect2(x + sx + 13.0, y - 26.0, 3.0, 26.0), _nc(Color("a82f28")))
+
+
+func _annex(x: float, by: float) -> void:
+	var w: float = 168.0
+	var hh: float = 178.0
+	var top: float = by - hh
+	draw_rect(Rect2(x, top, w, hh), _nc(Color("d9e3ee")))
+	draw_rect(Rect2(x - 6.0, top - 12.0, w + 12.0, 14.0), _nc(Color("6e7b8e")))
+	_text("RUANG SORTIR", x, top + 26.0, 17, _nc(Color("33415c")), w)
+	_interior(x + 8.0, x + w - 8.0, top + 40.0, by, Color("eef2f8"), Color("9aa3b3"))
+	var sortir: Array = _group("sortir")
+	var cnt: int = 0
+	for e in sortir:
+		if cnt < 2:
+			_desk_person(x + 24.0 + float(cnt) * 78.0, by - 14.0, e)
+		else:
+			_person(x + 40.0 + float(cnt - 2) * 40.0, by - 14.0, e, "carry", tt + float(e["id"]))
+		cnt += 1
+	if sortir.is_empty():
+		_rack(x + 20.0, by - 16.0, 110.0, 3, 6)
+
+
+func _warung_staff(x0: float, x1: float, by: float) -> void:
+	var fy: float = by - 14.0
+	# kasir (pemilik selalu ada)
+	var cashiers: Array = [_owner()]
+	cashiers.append_array(_group("kasir"))
+	var n: int = cashiers.size()
+	var step: float = minf(74.0, 170.0 / float(maxi(n - 1, 1)))
+	for i in range(n):
+		var e: Dictionary = cashiers[i]
+		_person(x0 + 66.0 + step * float(i), fy, e, "stand", tt + float(e["id"]))
+	# pelayanan berdiri di dekat rak
+	var cs: Array = _group("cs")
+	for i in range(cs.size()):
+		_person(x0 + 258.0 + float(i) * 38.0, fy, cs[i], "stand", tt + float(cs[i]["id"]))
+	# admin paket (kalau belum ada ruang sortir)
+	if lvl < 9:
+		var sortir: Array = _group("sortir")
+		for i in range(sortir.size()):
+			var e2: Dictionary = sortir[i]
+			if i == 0:
+				_desk_person(x0 + 440.0, fy, e2)
+			else:
+				_person(x0 + 450.0 + float(i) * 34.0, fy, e2, "carry", tt + float(e2["id"]))
+
+
+func _customers(x0: float, by: float) -> void:
+	var count: int = clampi(roundi(float(cust_est) / 16.0), 1, 5)
+	var sy: float = by + 36.0
+	for k in range(count):
+		var ph: float = fposmod(tt * 0.08 + float(k) * 0.29, 1.0)
+		if running:
+			ph = fposmod(tt * 0.25 + float(k) * 0.29, 1.0)
+		if ph > 0.86:
+			continue
+		var e: Dictionary = {"id": 70 + k * 7, "pos": "customer", "rest": false, "stamina": 100.0}
+		var mode: String = "stand" if ph < 0.55 else "carry"
+		_person(x0 + 46.0 + float(k) * 50.0, sy, e, mode, tt + float(k), false, 0.94)
+
+
+func _short_name() -> String:
+	var t: String = company.to_upper()
+	if t.length() > 11:
+		t = t.left(10) + "."
+	return t

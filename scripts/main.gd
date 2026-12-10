@@ -5,12 +5,11 @@ extends Control
 
 const SCENE_H := {
 	"menu": 780, "pick": 560, "office": 640, "team": 300,
-	"hire": 300, "fleet": 440, "report": 300,
+	"hire": 300, "fleet": 440, "report": 300, "stock": 320, "upgrade": 520,
 }
 const DEMO_EMPS: Array = [
-	{"id": 1, "pos": "sortir", "speed": 5, "rest": false, "stamina": 100.0},
+	{"id": 1, "pos": "kasir", "speed": 5, "rest": false, "stamina": 100.0},
 	{"id": 2, "pos": "sortir", "speed": 5, "rest": false, "stamina": 100.0},
-	{"id": 3, "pos": "gudang", "speed": 5, "rest": false, "stamina": 100.0},
 	{"id": 4, "pos": "cs", "speed": 5, "rest": false, "stamina": 100.0},
 	{"id": 5, "pos": "kurir", "speed": 6, "rest": false, "stamina": 100.0},
 	{"id": 6, "pos": "kurir", "speed": 4, "rest": false, "stamina": 100.0},
@@ -25,8 +24,8 @@ var nav_box: HBoxContainer
 var overlay: Control = null
 var toast_label: Label = null
 var current_screen: String = "menu"
-var pending_company: String = "Kilat Express"
-var preview_office: String = "ruko"
+var pending_company: String = "Warung Berkah"
+var preview_office: String = "desa"
 var name_edit: LineEdit = null
 var run_button: Button = null
 var busy: bool = false
@@ -208,11 +207,11 @@ func _refresh() -> void:
 func _sync_scene() -> void:
 	if GameState.started and current_screen != "menu" and current_screen != "pick":
 		var est: Dictionary = GameState.estimate()
-		scene.set_data(GameState.office_id, GameState.company_name, GameState.employees, GameState.vehicles, int(est["incoming"]))
+		scene.set_data(GameState.office_id, GameState.company_name, GameState.employees, GameState.vehicles, int(est["incoming"]), GameState.level, int(est["customers"]))
 	elif current_screen == "pick":
-		scene.set_data(preview_office, pending_company, DEMO_EMPS, DEMO_VEH, 70)
+		scene.set_data(preview_office, pending_company, DEMO_EMPS, DEMO_VEH, 12, 1, 40)
 	else:
-		scene.set_data("ruko", "Kilat Express", DEMO_EMPS, DEMO_VEH, 70)
+		scene.set_data("desa", "Warung Berkah", DEMO_EMPS, DEMO_VEH, 12, 3, 60)
 
 
 func _resize_scene(screen: String) -> void:
@@ -244,6 +243,10 @@ func show_screen(screen: String, animate: bool = true) -> void:
 			_screen_hire()
 		"fleet":
 			_screen_fleet()
+		"stock":
+			_screen_stock()
+		"upgrade":
+			_screen_upgrade()
 		"report":
 			_screen_report()
 	if GameState.started and screen != "menu" and screen != "pick":
@@ -267,20 +270,24 @@ func _build_header() -> void:
 	p.add_child(h)
 	h.add_child(UI.Icon.new("coin", UI.ACCENT, 46))
 	var money_color: Color = UI.GOOD if GameState.money >= 0 else UI.BAD
-	var m := UI.label(UI.rp(GameState.money), 34, money_color)
+	var m := UI.label(UI.rp(GameState.money), 32, money_color)
 	m.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(m)
-	h.add_child(UI.Icon.new("star", UI.ACCENT, 40))
-	h.add_child(UI.label("%.1f" % GameState.rating, 32, _stat_color(GameState.rating, 5.0)))
-	h.add_child(UI.Icon.new("day", UI.BLUE, 40))
-	h.add_child(UI.label("Hari %d" % GameState.day, 32, UI.TEXT))
+	h.add_child(UI.Icon.new("star", UI.ACCENT, 38))
+	h.add_child(UI.label("%.1f" % GameState.rating, 30, _stat_color(GameState.rating, 5.0)))
+	h.add_child(UI.chip("Lv %d" % GameState.level, UI.PURPLE, 24))
+	h.add_child(UI.label("H%d" % GameState.day, 30, UI.TEXT))
 
 
 func _build_nav() -> void:
-	var items: Array = [["office", "Kantor"], ["team", "Tim"], ["hire", "Rekrut"], ["fleet", "Armada"], ["report", "Laporan"]]
+	var items: Array = [["office", "Warung"], ["team", "Tim"], ["stock", "Stok"], ["upgrade", "Upgrade"], ["fleet", "Armada"]]
 	for it in items:
 		var color: Color = UI.ACCENT if current_screen == it[0] else UI.PANEL2
-		nav_box.add_child(_btn(str(it[1]), _go.bind(str(it[0])), color, 88, 27))
+		if current_screen == "hire" and it[0] == "team":
+			color = UI.ACCENT
+		if current_screen == "report" and it[0] == "office":
+			color = UI.ACCENT
+		nav_box.add_child(_btn(str(it[1]), _go.bind(str(it[0])), color, 88, 26))
 
 
 func _go(screen: String) -> void:
@@ -290,15 +297,15 @@ func _go(screen: String) -> void:
 # ------------------------------------------------------------------ menu
 
 func _screen_menu() -> void:
-	content.add_child(_lbl("Kantor Ekspedisi", 66, UI.ACCENT))
-	content.add_child(_lbl("Bangun kantor ekspedisimu, rekrut karyawan yang tepat, beli kendaraan, dan kirim paket sampai tujuan.", 32, UI.MUTED))
+	content.add_child(_lbl("Warung dan Agen Paket", 60, UI.ACCENT))
+	content.add_child(_lbl("Jadi Bu Rahma, pemilik warung kampung. Kelola stok, karyawan, dan kendaraan, naikkan level warung, lalu jadi mitra agen paket.", 32, UI.MUTED))
 	content.add_child(UI.spacer(8))
 	if GameState.has_save():
 		content.add_child(_btn("Lanjutkan", _on_continue, UI.ACCENT, 120, 38))
 		content.add_child(_btn("Permainan Baru", _on_new_pressed, UI.PANEL2, 110, 34))
 	else:
 		content.add_child(_btn("Mulai Permainan", _on_new_pressed, UI.ACCENT, 120, 38))
-	content.add_child(_lbl("Versi 2. Nama perusahaan dan semua karakter dalam game ini fiktif.", 26, UI.MUTED))
+	content.add_child(_lbl("Versi 3. Nama tempat, tokoh, dan perusahaan dalam game ini fiktif.", 26, UI.MUTED))
 
 
 func _on_continue() -> void:
@@ -326,8 +333,8 @@ func _start_new() -> void:
 # ------------------------------------------------------------------ pilih kantor
 
 func _screen_pick() -> void:
-	content.add_child(_lbl("Pilih Kantor", 52, UI.ACCENT))
-	content.add_child(_lbl("Nama perusahaanmu (nama fiktif, bukan merek asli):", 28, UI.MUTED))
+	content.add_child(_lbl("Pilih Lokasi Warung", 52, UI.ACCENT))
+	content.add_child(_lbl("Nama warungmu (nama fiktif, bukan merek asli):", 28, UI.MUTED))
 	name_edit = LineEdit.new()
 	name_edit.text = pending_company
 	name_edit.max_length = 24
@@ -336,27 +343,26 @@ func _screen_pick() -> void:
 	name_edit.text_changed.connect(_on_name_changed)
 	content.add_child(name_edit)
 
-	for id in GameData.OFFICES.keys():
+	for id in GameData.OFFICE_ORDER:
 		var o: Dictionary = GameData.OFFICES[id]
 		var selected: bool = (str(id) == preview_office)
 		var box := UI.card(content, UI.PANEL2 if selected else UI.PANEL)
 		box.add_child(_lbl(str(o["name"]), 38, UI.ACCENT))
 		box.add_child(_lbl(str(o["desc"]), 28, UI.MUTED))
 		var r1 := UI.hrow(box)
-		r1.add_child(UI.chip("Sewa %s/hari" % UI.rp(int(o["rent"])), UI.BAD))
+		r1.add_child(UI.chip("Biaya %s/hari" % UI.rp(int(o["rent"])), UI.BAD))
 		r1.add_child(UI.chip("Maks %d orang" % int(o["slots"]), UI.BLUE))
 		var r2 := UI.hrow(box)
-		r2.add_child(UI.chip("~%d paket/hari" % int(o["demand"]), UI.GOOD))
-		r2.add_child(UI.chip("Ongkir %s" % UI.rp(int(o["fee"])), UI.ACCENT))
+		r2.add_child(UI.chip("~%d pembeli/hari" % int(o["walkin"]), UI.GOOD))
 		r2.add_child(UI.chip("Parkir %d" % int(o["park"]), UI.PURPLE))
 		var br := UI.hrow(box)
 		br.add_child(_btn("Lihat", _on_preview.bind(str(id)), UI.PANEL2 if not selected else UI.BLUE, 84, 30))
-		br.add_child(_btn("Bangun di sini", _on_pick_office.bind(str(id)), UI.ACCENT, 84, 30))
+		br.add_child(_btn("Buka warung di sini", _on_pick_office.bind(str(id)), UI.ACCENT, 84, 28))
 	content.add_child(_btn("Kembali", _go.bind("menu"), UI.PANEL2, 88, 30))
 
 
 func _on_name_changed(t: String) -> void:
-	pending_company = t if t.strip_edges() != "" else "Kilat Express"
+	pending_company = t if t.strip_edges() != "" else "Warung Berkah"
 	scene.company = pending_company
 	var h: int = 0
 	for i in range(pending_company.length()):
@@ -374,7 +380,7 @@ func _on_pick_office(id: String) -> void:
 		pending_company = name_edit.text
 	GameState.new_game(id, pending_company)
 	show_screen("office")
-	_info("Selamat datang, Bos!", "Kamu mulai dengan satu sortir, satu kurir, dan satu motor. Rekrut tim di menu Rekrut, beli kendaraan di menu Armada, lalu tekan Mulai Hari.")
+	_show_story(1)
 
 
 # ------------------------------------------------------------------ kantor
@@ -382,50 +388,89 @@ func _on_pick_office(id: String) -> void:
 func _screen_office() -> void:
 	var o: Dictionary = GameState.office()
 	var est: Dictionary = GameState.estimate()
+	var lvl: int = GameState.level
 	var head := UI.card(content)
-	head.add_child(_lbl(str(o["name"]), 36, UI.ACCENT))
-	head.add_child(_lbl(str(o["desc"]), 26, UI.MUTED))
+	var top := UI.hrow(head)
+	var t1 := _lbl(str(o["name"]), 36, UI.ACCENT)
+	t1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(t1)
+	top.add_child(UI.chip("Level %d / %d" % [lvl, GameData.MAX_LEVEL], UI.PURPLE))
+	head.add_child(UI.bar(float(lvl), float(GameData.MAX_LEVEL), UI.PURPLE, 14))
+	head.add_child(_btn("Baca cerita: %s" % str(GameData.STORY[lvl]["title"]), _show_story.bind(lvl), UI.PANEL2, 72, 26))
 
-	var inc: float = float(est["incoming"])
+	# warung
+	var cust: float = float(est["customers"])
+	var serve: float = float(est["serve_cap"])
+	var shop := UI.card(content)
+	shop.add_child(_lbl("Warung hari ini", 36, UI.ACCENT))
+	var mx: float = maxf(maxf(cust, serve), 1.0)
+	_stat_row(shop, "Pembeli", cust, mx, str(int(cust)))
+	_stat_row(shop, "Kasir sanggup", serve, mx, str(int(serve)))
+	var shelf: int = GameState.shelf_cap()
+	for cat in GameData.STOCK_ORDER:
+		var have: int = GameState.stock_of(cat)
+		var inc: int = GameState.incoming_of(cat)
+		var label_txt: String = str(GameData.STOCK[cat]["name"]).split(" ")[0]
+		_stat_row(shop, label_txt, float(have), float(shelf), "%d" % have if inc == 0 else "%d+%d" % [have, inc])
+	var lack: Array = est["stock_lack"]
+	if not lack.is_empty():
+		var names: Array = []
+		for c in lack:
+			names.append(str(GameData.STOCK[c]["name"]))
+		shop.add_child(_lbl("Stok kurang untuk: %s. Belanja di menu Stok (tiba besok pagi)." % ", ".join(names), 28, UI.BAD))
+	if cust > serve:
+		shop.add_child(_lbl("Pembeli lebih banyak dari kemampuan kasir. Rekrut kasir di menu Tim.", 28, UI.ACCENT))
+
+	# paket
+	var inc_p: float = float(est["incoming"])
 	var sc: float = float(est["sort_cap"])
 	var cc: float = float(est["courier_cap"])
-	var mx: float = maxf(inc, maxf(sc, cc))
-	var info := UI.card(content)
-	info.add_child(_lbl("Perkiraan hari ini", 36, UI.ACCENT))
-	_stat_row(info, "Paket masuk", inc, mx, str(int(inc)))
-	_stat_row(info, "Sortir", sc, maxf(mx, 1.0), str(int(sc)))
-	_stat_row(info, "Kurir", cc, maxf(mx, 1.0), str(int(cc)))
-	var can: int = int(est["can_process"])
-	info.add_child(_lbl("Bisa diproses sekitar %d paket" % can, 32, UI.GOOD))
-	if int(est["sort_cap"]) <= 0:
-		info.add_child(_lbl("Belum ada yang menyortir. Atur posisi di menu Tim.", 28, UI.BAD))
-	if int(est["courier_cap"]) <= 0:
-		info.add_child(_lbl("Belum ada kurir. Atur posisi di menu Tim.", 28, UI.BAD))
+	var pk := UI.card(content)
+	pk.add_child(_lbl("Paket titipan", 36, UI.ACCENT))
+	var mx2: float = maxf(maxf(inc_p, maxf(sc, cc)), 1.0)
+	_stat_row(pk, "Paket masuk", inc_p, mx2, str(int(inc_p)))
+	_stat_row(pk, "Admin paket", sc, mx2, str(int(sc)))
+	_stat_row(pk, "Kurir", cc, mx2, str(int(cc)))
+	if lvl < 6:
+		pk.add_child(_lbl("Belum jadi mitra resmi, jadi paket masih sedikit. Naikkan level sampai 6 (Rak Paket dan Timbangan).", 26, UI.MUTED))
+	if int(est["couriers"]) == 0 and lvl >= 5:
+		pk.add_child(_lbl("Belum ada kurir. Atur posisi di menu Tim.", 28, UI.BAD))
 	if int(est["walkers"]) > 0:
-		info.add_child(_lbl("%d kurir jalan kaki (muatan cuma %d paket). Beli kendaraan di menu Armada." % [int(est["walkers"]), GameData.WALK_LOAD], 28, UI.ACCENT))
+		pk.add_child(_lbl("%d kurir jalan kaki (muatan cuma %d paket). Beli kendaraan di menu Armada." % [int(est["walkers"]), GameData.WALK_LOAD], 28, UI.ACCENT))
 
+	# biaya
 	var wages: int = GameState.payroll()
 	var rent: int = int(o["rent"])
 	var fuel: int = int(est["fuel"])
-	var gross: int = can * int(o["fee"])
+	var parcel_gross: int = int(est["can_process"]) * int(o["fee"])
+	var shop_gross: int = int(est["shop_revenue"])
+	var spent: int = GameState.stock_spent_today
 	var cost := UI.card(content)
-	cost.add_child(_lbl("Biaya dan untung perkiraan", 36, UI.ACCENT))
-	cost.add_child(_lbl("Pendapatan   %s" % UI.rp(gross), 30, UI.GOOD))
+	cost.add_child(_lbl("Perkiraan untung", 36, UI.ACCENT))
+	cost.add_child(_lbl("Penjualan warung   %s" % UI.rp(shop_gross), 30, UI.GOOD))
+	cost.add_child(_lbl("Jasa paket   %s" % UI.rp(parcel_gross), 30, UI.GOOD))
 	cost.add_child(_lbl("Gaji   -%s" % UI.rp(wages), 30))
-	cost.add_child(_lbl("Sewa   -%s" % UI.rp(rent), 30))
+	cost.add_child(_lbl("Biaya tetap   -%s" % UI.rp(rent), 30))
 	cost.add_child(_lbl("BBM   -%s" % UI.rp(fuel), 30))
-	var est_net: int = gross - wages - rent - fuel
+	cost.add_child(_lbl("Belanja stok hari ini   -%s" % UI.rp(spent), 30))
+	var est_net: int = shop_gross + parcel_gross - wages - rent - fuel - spent
 	cost.add_child(_lbl("Untung kasar   %s" % UI.signed_rp(est_net), 34, UI.GOOD if est_net >= 0 else UI.BAD))
 	cost.add_child(_lbl("Karyawan %d/%d   Kendaraan %d/%d" % [GameState.employees.size(), GameState.slots_total(), GameState.vehicles.size(), GameState.parking_total()], 26, UI.MUTED))
 
+	if GameState.day <= 3 and not GameState.game_over:
+		var tip := UI.card(content, UI.PANEL2)
+		tip.add_child(_lbl("Tips Bu Rahma", 34, UI.ACCENT))
+		tip.add_child(_lbl("1. Cek stok di menu Stok. Barang habis berarti pembeli pulang kecewa.\n2. Pesanan stok tiba besok pagi, jadi belanja sebelum stok benar-benar habis.\n3. Kasir yang kurang membuat pembeli antre dan pergi. Rekrut di menu Tim.\n4. Kumpulkan uang untuk upgrade supaya warung naik level.", 28, UI.TEXT))
 	if GameState.game_over:
 		var over := UI.card(content, UI.PANEL2)
-		over.add_child(_lbl("Perusahaan bangkrut", 42, UI.BAD))
+		over.add_child(_lbl("Warung bangkrut", 42, UI.BAD))
 		over.add_child(_lbl("Utangmu sudah terlalu besar. Mulai lagi dan coba strategi lain.", 30))
 		over.add_child(_btn("Mulai ulang", _start_new, UI.ACCENT, 100))
 	else:
-		run_button = _btn("Mulai Hari %d" % GameState.day, _on_run_pressed, UI.ACCENT, 124, 40)
+		run_button = _btn("Buka Warung Hari %d" % GameState.day, _on_run_pressed, UI.ACCENT, 124, 38)
 		content.add_child(run_button)
+		if not GameState.last_report.is_empty():
+			content.add_child(_btn("Laporan hari terakhir", _go.bind("report"), UI.PANEL2, 84, 28))
 		content.add_child(_lbl("Karyawan yang diberi istirahat tetap digaji tapi tidak bekerja hari ini.", 26, UI.MUTED))
 
 
@@ -439,7 +484,7 @@ func _on_run_pressed() -> void:
 	busy = true
 	if run_button != null and is_instance_valid(run_button):
 		run_button.text = "Lewati animasi"
-	scene.play_day(int(report["revenue"]))
+	scene.play_day(int(report["parcel_revenue"]), int(report["shop_revenue"]))
 	await scene.day_finished
 	busy = false
 	show_screen("report")
@@ -451,8 +496,9 @@ func _on_run_pressed() -> void:
 
 func _screen_team() -> void:
 	content.add_child(_lbl("Tim (%d / %d)" % [GameState.employees.size(), GameState.slots_total()], 44, UI.ACCENT))
+	content.add_child(_btn("Cari karyawan baru", _go.bind("hire"), UI.GOOD, 88, 30))
 	if GameState.employees.is_empty():
-		content.add_child(_lbl("Belum ada karyawan. Buka menu Rekrut.", 30, UI.MUTED))
+		content.add_child(_lbl("Belum ada karyawan. Bu Rahma masih bekerja sendiri.", 30, UI.MUTED))
 	for e in GameState.employees:
 		_employee_card(e)
 
@@ -573,6 +619,7 @@ func _do_fire(id: int) -> void:
 
 func _screen_hire() -> void:
 	content.add_child(_lbl("Rekrut", 44, UI.ACCENT))
+	content.add_child(_btn("Kembali ke Tim", _go.bind("team"), UI.PANEL2, 80, 28))
 	var box := UI.card(content)
 	box.add_child(_lbl("Karyawan: %d / %d" % [GameState.employees.size(), GameState.slots_total()], 32))
 	box.add_child(_lbl("Pasang lowongan untuk melihat 3 pelamar. Lowongan ditutup saat hari selesai.", 26, UI.MUTED))
@@ -698,29 +745,46 @@ func _screen_report() -> void:
 	var r: Dictionary = GameState.last_report
 	if r.is_empty():
 		content.add_child(_lbl("Laporan", 44, UI.ACCENT))
-		content.add_child(_lbl("Belum ada laporan. Mainkan hari pertama dari menu Kantor.", 30, UI.MUTED))
+		content.add_child(_lbl("Belum ada laporan. Buka warung hari pertama dari menu Warung.", 30, UI.MUTED))
 		return
 	var net: int = int(r["net"])
 	var top := UI.card(content, UI.PANEL2)
 	top.add_child(_lbl("Laporan Hari %d" % int(r["day"]), 36, UI.ACCENT))
 	top.add_child(_lbl(UI.signed_rp(net), 56, UI.GOOD if net >= 0 else UI.BAD))
-	top.add_child(_lbl("Untung bersih hari ini. Rata-rata %s per paket terkirim." % UI.signed_rp(int(r.get("parcel_profit", 0))), 26, UI.MUTED))
+	top.add_child(_lbl("Untung bersih hari ini (sudah dikurangi belanja stok). Rata-rata %s per pembeli atau paket." % UI.signed_rp(int(r.get("unit_profit", 0))), 26, UI.MUTED))
 
-	var pk := UI.card(content)
-	pk.add_child(_lbl("Paket", 34, UI.ACCENT))
-	var inc: float = maxf(float(r["incoming"]), 1.0)
-	_stat_row(pk, "Masuk", float(r["incoming"]), inc, str(int(r["incoming"])))
-	_stat_row(pk, "Terkirim", float(r["delivered"]), inc, str(int(r["delivered"])))
-	pk.add_child(_lbl("Salah sortir / rusak: %d" % int(r["damaged"]), 30, UI.BAD if int(r["damaged"]) > 0 else UI.TEXT))
-	pk.add_child(_lbl("Tidak sempat diproses: %d" % int(r["lost"]), 30, UI.BAD if int(r["lost"]) > 0 else UI.TEXT))
-	pk.add_child(_lbl("Keluhan pelanggan: %d" % int(r["complaints"]), 30))
+	var sh := UI.card(content)
+	sh.add_child(_lbl("Warung", 34, UI.ACCENT))
+	var cust: float = maxf(float(r.get("customers", 0)), 1.0)
+	_stat_row(sh, "Datang", float(r.get("customers", 0)), cust, str(int(r.get("customers", 0))))
+	_stat_row(sh, "Terlayani", float(r.get("served", 0)), cust, str(int(r.get("served", 0))))
+	if int(r.get("lost_customers", 0)) > 0:
+		sh.add_child(_lbl("Pembeli tidak terlayani: %d (kasir kewalahan)" % int(r["lost_customers"]), 28, UI.BAD))
+	sh.add_child(_lbl("Barang terjual: %d   Tidak terjual karena stok habis: %d" % [int(r.get("items_sold", 0)), int(r.get("lost_items", 0))], 28, UI.BAD if int(r.get("lost_items", 0)) > 0 else UI.TEXT))
+	var lines: Dictionary = r.get("shop_lines", {})
+	for cat in GameData.STOCK_ORDER:
+		if lines.has(cat):
+			var ln: Dictionary = lines[cat]
+			sh.add_child(_lbl("%s: terjual %d dari %d, sisa %d" % [str(GameData.STOCK[cat]["name"]), int(ln["sold"]), int(ln["want"]), int(ln["left"])], 26, UI.MUTED))
+
+	if int(r.get("incoming", 0)) > 0:
+		var pk := UI.card(content)
+		pk.add_child(_lbl("Paket", 34, UI.ACCENT))
+		var inc: float = maxf(float(r["incoming"]), 1.0)
+		_stat_row(pk, "Masuk", float(r["incoming"]), inc, str(int(r["incoming"])))
+		_stat_row(pk, "Terkirim", float(r["delivered"]), inc, str(int(r["delivered"])))
+		pk.add_child(_lbl("Salah sortir / rusak: %d" % int(r["damaged"]), 30, UI.BAD if int(r["damaged"]) > 0 else UI.TEXT))
+		pk.add_child(_lbl("Tidak sempat diproses: %d" % int(r["lost"]), 30, UI.BAD if int(r["lost"]) > 0 else UI.TEXT))
+		pk.add_child(_lbl("Keluhan pelanggan: %d" % int(r["complaints"]), 30))
 
 	var mn := UI.card(content)
 	mn.add_child(_lbl("Keuangan", 34, UI.ACCENT))
-	mn.add_child(_lbl("Pendapatan   %s" % UI.rp(int(r["revenue"])), 30, UI.GOOD))
+	mn.add_child(_lbl("Penjualan warung   %s" % UI.rp(int(r.get("shop_revenue", 0))), 30, UI.GOOD))
+	mn.add_child(_lbl("Jasa paket   %s" % UI.rp(int(r.get("parcel_revenue", 0))), 30, UI.GOOD))
+	mn.add_child(_lbl("Belanja stok   -%s" % UI.rp(int(r.get("stock_spent", 0))), 30))
 	mn.add_child(_lbl("Ganti rugi   -%s" % UI.rp(int(r["compensation"])), 30))
 	mn.add_child(_lbl("Gaji   -%s" % UI.rp(int(r["wages"])), 30))
-	mn.add_child(_lbl("Sewa   -%s" % UI.rp(int(r["rent"])), 30))
+	mn.add_child(_lbl("Biaya tetap   -%s" % UI.rp(int(r["rent"])), 30))
 	mn.add_child(_lbl("BBM kendaraan   -%s" % UI.rp(int(r.get("fuel", 0))), 30))
 	mn.add_child(_lbl("Rating %.2f -> %.2f" % [float(r["rating_before"]), float(r["rating_after"])], 30, UI.MUTED))
 
@@ -737,4 +801,118 @@ func _screen_report() -> void:
 		ev.add_child(_lbl("Kejadian", 34, UI.ACCENT))
 		for line in events:
 			ev.add_child(_lbl(str(line), 28, UI.TEXT))
-	content.add_child(_btn("Ke Kantor", _go.bind("office"), UI.ACCENT, 100, 34))
+	content.add_child(_btn("Belanja stok untuk besok", _go.bind("stock"), UI.GOOD, 92, 32))
+	content.add_child(_btn("Ke Warung", _go.bind("office"), UI.ACCENT, 100, 34))
+
+
+# ------------------------------------------------------------------ stok
+
+func _screen_stock() -> void:
+	content.add_child(_lbl("Stok Barang", 44, UI.ACCENT))
+	var est: Dictionary = GameState.estimate()
+	var shelf: int = GameState.shelf_cap()
+	var info := UI.card(content)
+	info.add_child(_lbl("Rak muat %d barang untuk tiap jenis." % shelf, 30))
+	info.add_child(_lbl("Pesanan lewat HP tiba besok pagi, setelah kamu menekan Buka Warung. Barang yang habis berarti pembeli pulang dengan tangan kosong.", 26, UI.MUTED))
+	var items: float = float(est["customers_served"]) * GameData.ITEMS_PER_CUSTOMER
+	for cat in GameData.STOCK_ORDER:
+		var st: Dictionary = GameData.STOCK[cat]
+		var have: int = GameState.stock_of(cat)
+		var inc: int = GameState.incoming_of(cat)
+		var buy: int = int(st["cost"])
+		var sell: int = GameData.stock_price(cat, GameState.level)
+		var per_day: int = roundi(items * float(st["share"]))
+		var box := UI.card(content)
+		box.add_child(_lbl(str(st["name"]), 36, UI.TEXT))
+		box.add_child(_lbl(str(st["hint"]), 26, UI.MUTED))
+		var r := UI.hrow(box)
+		r.add_child(UI.chip("Beli %s" % UI.rp(buy), UI.BAD))
+		r.add_child(UI.chip("Jual %s" % UI.rp(sell), UI.GOOD))
+		r.add_child(UI.chip("Laba %s" % UI.rp(sell - buy), UI.ACCENT))
+		_stat_row(box, "Stok", float(have), float(shelf), str(have))
+		var days_left: String = "%.1f hari" % (float(have + inc) / float(maxi(per_day, 1)))
+		box.add_child(_lbl("Terjual sekitar %d/hari. Cukup untuk %s. Dalam perjalanan: %d." % [per_day, days_left, inc], 26, UI.MUTED))
+		var br := UI.hrow(box)
+		for q in [20, 50, 100]:
+			br.add_child(_btn("+%d" % q, _on_order.bind(str(cat), int(q)), UI.GOOD, 80, 30))
+		box.add_child(_lbl("Harga per +20: %s" % UI.rp(20 * buy), 24, UI.MUTED))
+
+
+func _on_order(cat: String, qty: int) -> void:
+	var err: String = GameState.order_stock(cat, qty)
+	_refresh()
+	if err != "":
+		_info("Tidak bisa", err)
+	else:
+		_toast("Pesanan dikirim, tiba besok pagi")
+
+
+# ------------------------------------------------------------------ upgrade
+
+func _screen_upgrade() -> void:
+	content.add_child(_lbl("Upgrade Warung", 44, UI.ACCENT))
+	var lv: int = GameState.level
+	var top := UI.card(content)
+	top.add_child(_lbl("Level %d dari %d" % [lv, GameData.MAX_LEVEL], 38))
+	top.add_child(UI.bar(float(lv), float(GameData.MAX_LEVEL), UI.PURPLE, 20))
+	var nxt: Dictionary = GameState.next_upgrade()
+	if nxt.is_empty():
+		var done := UI.card(content, UI.PANEL2)
+		done.add_child(_lbl("Level maksimal!", 40, UI.GOOD))
+		done.add_child(_lbl("Warungmu sudah jadi buah bibir sekecamatan. Lanjutkan mengelola tim dan armada.", 28, UI.MUTED))
+	else:
+		var cost: int = int(nxt["cost"])
+		var box := UI.card(content, UI.PANEL2)
+		box.add_child(_lbl("Berikutnya: Level %d" % int(nxt["level"]), 28, UI.MUTED))
+		box.add_child(_lbl(str(nxt["name"]), 40, UI.ACCENT))
+		box.add_child(_lbl(str(nxt["desc"]), 30))
+		var r := UI.hrow(box)
+		r.add_child(UI.chip("Harga %s" % UI.rp(cost), UI.ACCENT))
+		var b: Button = _btn("Beli upgrade  %s" % UI.rp(cost), _on_buy_upgrade, UI.GOOD, 100, 32)
+		b.disabled = GameState.money < cost
+		box.add_child(b)
+		if GameState.money < cost:
+			box.add_child(_lbl("Uangmu kurang %s." % UI.rp(cost - GameState.money), 26, UI.BAD))
+	# daftar sisa upgrade
+	var later: Array = []
+	for u in GameData.UPGRADES:
+		if int(u["level"]) > lv + 1:
+			later.append(u)
+	if not later.is_empty():
+		content.add_child(_lbl("Upgrade selanjutnya", 34, UI.ACCENT))
+		for u in later:
+			var c := UI.card(content)
+			var rr := UI.hrow(c)
+			var nm := _lbl("Lv %d  %s" % [int(u["level"]), str(u["name"])], 30)
+			nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			rr.add_child(nm)
+			rr.add_child(UI.chip(UI.rp(int(u["cost"])), UI.MUTED, 22))
+			c.add_child(_lbl(str(u["desc"]), 24, UI.MUTED))
+	# cerita yang sudah dibuka
+	content.add_child(_lbl("Cerita", 34, UI.ACCENT))
+	for l in range(1, lv + 1):
+		var st: Dictionary = GameData.STORY[l]
+		content.add_child(_btn(str(st["title"]), _show_story.bind(l), UI.PANEL2, 76, 26))
+
+
+func _on_buy_upgrade() -> void:
+	var err: String = GameState.buy_upgrade()
+	if err != "":
+		_info("Belum bisa", err)
+		return
+	show_screen("upgrade", false)
+	_toast("Upgrade berhasil! Level %d" % GameState.level)
+	_show_story(GameState.level)
+
+
+# ------------------------------------------------------------------ cerita
+
+func _show_story(l: int) -> void:
+	if not GameData.STORY.has(l):
+		return
+	var st: Dictionary = GameData.STORY[l]
+	var text: String = ""
+	for ln in st["lines"]:
+		text += "%s: %s\n\n" % [str(ln[0]), str(ln[1])]
+	GameState.mark_story_seen(l)
+	_popup(str(st["title"]), text.strip_edges(), [{"text": "Lanjut", "cb": Callable(), "color": UI.ACCENT}])
